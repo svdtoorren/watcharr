@@ -18,6 +18,18 @@ SECRET_KEYS = {
 }
 MASK = "••••••••"
 
+# A stored secret may only be used for the host it was saved with.
+SECRET_BINDINGS = {
+    "spotweb_api_key": ("spotweb_api_url",),
+    "spotweb_db_pass": ("spotweb_db_host", "spotweb_db_port"),
+    "download_client_api_key": ("download_client_host", "download_client_port"),
+    "download_client_password": ("download_client_host", "download_client_port"),
+}
+MISSING_SECRET_MESSAGE = (
+    "Adres of poort gewijzigd: vul de sleutel/het wachtwoord opnieuw in om te "
+    "testen. Opgeslagen geheimen worden alleen gebruikt voor het opgeslagen adres."
+)
+
 
 @router.get("")
 async def read_settings(db: AsyncSession = Depends(get_db)) -> dict:
@@ -41,14 +53,28 @@ async def update_settings(payload: dict, db: AsyncSession = Depends(get_db)) -> 
 
 @router.post("/test-spotweb", response_model=TestResult)
 async def test_spotweb(payload: dict, db: AsyncSession = Depends(get_db)):
-    config = await _merge_for_test(db, payload)
+    config, missing = await _merge_for_test(db, payload)
+    needed = (
+        "spotweb_db_pass"
+        if config.get("spotweb_connection_type") == "mariadb"
+        else "spotweb_api_key"
+    )
+    if needed in missing:
+        return TestResult(ok=False, message=MISSING_SECRET_MESSAGE)
     result = await SpotwebClient.from_settings(config).test_connection()
     return TestResult(**result)
 
 
 @router.post("/test-download-client", response_model=TestResult)
 async def test_download_client(payload: dict, db: AsyncSession = Depends(get_db)):
-    config = await _merge_for_test(db, payload)
+    config, missing = await _merge_for_test(db, payload)
+    needed = (
+        "download_client_password"
+        if config.get("download_client_type") == "nzbget"
+        else "download_client_api_key"
+    )
+    if needed in missing:
+        return TestResult(ok=False, message=MISSING_SECRET_MESSAGE)
     result = await DownloadClient.from_settings(config).test_connection()
     return TestResult(ok=result["ok"], message=result["message"])
 
@@ -65,13 +91,34 @@ async def download_client_categories(db: AsyncSession = Depends(get_db)) -> dict
         return {"categories": [], "error": str(exc)}
 
 
-async def _merge_for_test(db: AsyncSession, payload: dict) -> dict:
-    """Merge the posted (live form) values over stored ones, keeping stored
-    secrets when the form still shows the mask."""
+def _same(a, b) -> bool:
+    return str(a or "").strip().rstrip("/").lower() == str(b or "").strip().rstrip("/").lower()
+
+
+async def _merge_for_test(db: AsyncSession, payload: dict) -> tuple[dict, set[str]]:
+    """Merge the posted (live form) values over stored ones.
+
+    A stored secret is only reused when the form still shows the mask (or omits
+    the key) AND the host/URL it belongs to equals the stored one. Otherwise a
+    caller could point the test at a host they control and have the stored
+    secret sent there. In that case the secret is blanked and reported in the
+    returned set, so the caller can ask for it to be entered again.
+    A secret that is present in the payload itself is always used as given."""
     stored = await get_settings_dict(db)
+    payload = payload or {}
     merged = dict(stored)
-    for k, v in (payload or {}).items():
+    missing: set[str] = set()
+    for k, v in payload.items():
         if k in SECRET_KEYS and v == MASK:
             continue
         merged[k] = v
-    return merged
+    for secret, bound in SECRET_BINDINGS.items():
+        supplied = payload.get(secret)
+        if secret in payload and supplied != MASK:
+            continue  # explicit value in the request itself
+        if not stored.get(secret):
+            continue
+        if any(not _same(merged.get(b), stored.get(b)) for b in bound):
+            merged[secret] = ""
+            missing.add(secret)
+    return merged, missing
