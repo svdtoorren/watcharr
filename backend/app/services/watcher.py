@@ -26,6 +26,15 @@ async def _already_sent(db: AsyncSession, watch_id: int, spot_id: str) -> bool:
     return (await db.execute(stmt)).first() is not None
 
 
+async def _already_logged_skip(db: AsyncSession, watch_id: int, spot_id: str) -> bool:
+    stmt = select(Activity.id).where(
+        Activity.watch_id == watch_id,
+        Activity.spot_id == spot_id,
+        Activity.status == "skipped_duplicate",
+    )
+    return (await db.execute(stmt)).first() is not None
+
+
 async def run_watch(watch_id: int) -> dict:
     """Execute one watch run. Opens its own DB session so it can be called from
     the scheduler or a background task independently of a request."""
@@ -52,17 +61,20 @@ async def run_watch(watch_id: int) -> dict:
 
         for spot in matches:
             if await _already_sent(db, watch.id, spot.id):
-                db.add(
-                    Activity(
-                        watch_id=watch.id,
-                        watch_name=watch.name,
-                        spot_id=spot.id,
-                        spot_title=spot.title,
-                        spot_size_bytes=spot.filesize,
-                        spot_category=spot.category,
-                        status="skipped_duplicate",
+                # Log a duplicate once per watch+spot; otherwise every poll
+                # would add another row and the activity table grows forever.
+                if not await _already_logged_skip(db, watch.id, spot.id):
+                    db.add(
+                        Activity(
+                            watch_id=watch.id,
+                            watch_name=watch.name,
+                            spot_id=spot.id,
+                            spot_title=spot.title,
+                            spot_size_bytes=spot.filesize,
+                            spot_category=spot.category,
+                            status="skipped_duplicate",
+                        )
                     )
-                )
                 skipped += 1
                 continue
 
