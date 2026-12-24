@@ -2,6 +2,7 @@
 the Spotweb MariaDB directly, then filter them client-side against Watch rules."""
 
 from dataclasses import dataclass
+from urllib.parse import quote
 
 import httpx
 from sqlalchemy import text
@@ -165,7 +166,12 @@ class SpotwebClient:
         pwd = c.get("spotweb_db_pass", "")
         if not host or not name:
             raise ValueError("MariaDB host en database zijn verplicht")
-        return f"mysql+aiomysql://{user}:{pwd}@{host}:{port}/{name}"
+        # URL-encode credentials so characters like @ : / # in a password don't
+        # corrupt the connection string (same as config.py does for Watcharr's own DB).
+        return (
+            f"mysql+aiomysql://{quote(user, safe='')}:{quote(pwd, safe='')}"
+            f"@{host}:{port}/{name}"
+        )
 
     async def _fetch_db(self, limit: int = 200) -> list[Spot]:
         engine = create_async_engine(self._db_url(), pool_pre_ping=True)
