@@ -8,7 +8,8 @@ services:
       dockerfile: Dockerfile
     container_name: watcharr
     ports:
-      - "8000:8000"
+      # Loopback only: Watcharr has no login. Put a reverse proxy with authentication in front.
+      - "127.0.0.1:8000:8000"
     environment:
       # Watcharr assembles DATABASE_URL from these itself (see app/config.py).
       # Alternatively set DATABASE_URL directly to override them.

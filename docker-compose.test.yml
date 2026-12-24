@@ -33,7 +33,8 @@ services:
       dockerfile: Dockerfile
     container_name: watcharr
     ports:
-      - "8000:8000"
+      # Loopback only: Watcharr has no login. Put a reverse proxy with authentication in front.
+      - "127.0.0.1:8000:8000"
     environment:
       DATABASE_URL: mysql+aiomysql://watcharr:watcharr@db:3306/watcharr
     depends_on:
