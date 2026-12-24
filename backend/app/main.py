@@ -3,7 +3,6 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -29,12 +28,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Watcharr", version="0.1.0", lifespan=lifespan)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No CORS middleware: the backend serves the frontend itself (same origin), and
+# the Vite dev server proxies /api to it, so the browser never makes cross-origin calls.
 
 app.include_router(watches.router, prefix=settings.API_PREFIX)
 app.include_router(activity.router, prefix=settings.API_PREFIX)
