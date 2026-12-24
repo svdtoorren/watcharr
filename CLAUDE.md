@@ -69,7 +69,15 @@ The rule-builder UI (Variant B from the wireframes) is the chosen UX.
 
 A spot is "already sent" for a Watch if an Activity row exists with that
 `watch_id` + `spot_id` and status `sent`. On the next run such spots are logged
-as `skipped_duplicate` instead of being re-sent.
+as `skipped_duplicate` instead of being re-sent. That row is written only once
+per watch + spot, so repeated polls don't grow the activity table.
+
+## Security notes
+
+No login by design: compose publishes port 8000 on `127.0.0.1` only, and no CORS
+middleware is configured (same origin; Vite proxies `/api` in development). The
+settings test endpoints only reuse a stored secret when the host/URL/port equals
+the stored one (`SECRET_BINDINGS` in `routers/settings.py`).
 
 ## Running in development
 

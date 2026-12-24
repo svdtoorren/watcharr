@@ -1,5 +1,15 @@
 # Watcharr
 
+> ## ⚠️ No login: never expose this directly
+> Watcharr has **no authentication**. Anyone who can reach port 8000 can read
+> and change all settings (including your download-client and Spotweb
+> connection) and make the server send requests to hosts of their choosing.
+> The bundled `docker-compose.yml` therefore only publishes the port on
+> `127.0.0.1`. To use it from other machines or the internet, put a **reverse
+> proxy with its own login** (Authelia, Authentik, basic auth with TLS, a VPN, …)
+> in front of it — see [Running behind a reverse proxy](#running-behind-a-reverse-proxy-traefik-nginx-authelia-).
+> Do not change the port mapping to `0.0.0.0` / `8000:8000` without that.
+
 A Spotweb automation tool in the spirit of Radarr/Sonarr. You create
 **Watches** — saved filter rules — that periodically poll Spotweb and
 automatically send matching spots to a download client (SABnzbd or NZBGet),
@@ -47,7 +57,8 @@ DB_PASS=secret \
   docker compose up --build -d
 ```
 
-Then open <http://localhost:8000> and finish the configuration under
+The port is published on `127.0.0.1` only, so Watcharr is reachable from the
+Docker host itself and nowhere else. Then open <http://localhost:8000> and finish the configuration under
 **Settings** (Spotweb + download client — see [Configuration](#configuration)).
 
 ### Using a `.env` file
@@ -144,6 +155,10 @@ Secrets (API keys, passwords) are masked once saved.
 - **NZBGet:** username and password
 - a **category** to tag downloads with (default `watcharr`).
 
+When you change the host/URL or port of a connection, the saved key or password
+is **not** reused for the **Test connection** button: enter it again first.
+(Stored secrets are only used for the address they were saved with.)
+
 Once both are configured you can create **Watches** (filter rules) that poll
 Spotweb on an interval and forward matching spots to the download client.
 
@@ -172,8 +187,12 @@ docker compose down               # stop and remove the container
 ## Running behind a reverse proxy (Traefik, Nginx, Authelia, …)
 
 Watcharr has **no built-in login** — it's meant to sit behind your own
-authentication layer (e.g. Authelia/Authentik) if you expose it. Two things to
-get right:
+authentication layer (e.g. Authelia/Authentik) if you expose it. The compose
+file publishes port 8000 on `127.0.0.1` only; a proxy that runs as a container
+on the same Docker network reaches the container directly and needs no
+published port at all. A proxy on another machine needs the port mapping changed
+to that machine's address (never `0.0.0.0` without authentication in front).
+Two things to get right:
 
 - **Proxy to port `8000`.** The container listens on **8000** (not 3000). With
   Traefik labels that means:
@@ -215,7 +234,7 @@ You can build and run the image directly:
 
 ```bash
 docker build -t watcharr .
-docker run -d --name watcharr -p 8000:8000 \
+docker run -d --name watcharr -p 127.0.0.1:8000:8000 \
   --add-host host.docker.internal:host-gateway \
   -e DATABASE_URL="mysql+aiomysql://watcharr:secret@host.docker.internal:3306/watcharr" \
   watcharr
